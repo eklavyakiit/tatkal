@@ -1,0 +1,5 @@
+/tatkal
+/tatkal.exe
+*.test
+*.test.exe
+coverage.out
