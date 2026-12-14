@@ -1,10 +1,61 @@
-# Tatkal booking simulator
+# Tatkal Train Booking Simulator
 
-Tatkal is a Go API for a fictional railway timetable. The authenticated booking flow uses dated inventory and temporary seat holds. PostgreSQL persists accounts, reservations, bookings, inventory, and successful idempotency responses.
+Tatkal is a full-stack learning project built around a simple question. **If two passengers try to reserve the last seat at the same time, how do we make sure only one gets it?**
+
+The project pairs a React booking interface with a Go REST API and a choice of in-memory storage or PostgreSQL. It simulates fictional Delhi–Patna services and runs locally for learning and testing.
+
+## A booking from start to finish
+
+1. **Search a dated service.** The passenger picks a route, travel date and class. The API returns available seats and tells the browser whether the booking window is open. The same train has separate inventory for each date and class.
+2. **Create an account and sign in.** The API stores a salted password hash and issues an expiring bearer token on login. The browser sends that token with private requests. The API uses it to identify the account and check ownership.
+3. **Hold a seat.** When the passenger enters a name, the API reserves one seat temporarily. The hold has a server-side deadline and the browser shows how much time is left.
+4. **Confirm the hold.** The API creates a booking for the seat already held. A hold can also be released or expire, returning the seat to inventory.
+5. **View or cancel a booking.** Each account can access its own history. A cancellation returns one seat and keeps the cancelled booking visible in history.
+
+## How a request moves through the project
+
+```mermaid
+flowchart LR
+    UI["React UI"] --> HTTP["Go routes and handlers"]
+    HTTP --> Rules["Services"]
+    Rules --> Store["Storage interface"]
+    Store --> Memory["In-memory store"]
+    Store --> DB["PostgreSQL"]
+```
+
+A handler translates HTTP into application data. It reads the request body or URL, calls the relevant service, and sends a JSON response and status code. Services apply rules such as whether a booking window is open. Storage implements operations such as reserving a seat and recording a hold. Both storage implementations serve the same application flow.
+
+| Code | Responsibility |
+| --- | --- |
+| [main.go](main.go) and [config.go](config.go) | Read configuration, choose storage, start HTTP and coordinate shutdown |
+| [internal/routes](internal/routes) and [internal/handlers](internal/handlers) | Route requests, check bearer tokens, decode input and write responses |
+| [internal/services](internal/services) and [internal/models](internal/models) | Define application data and implement the account, timetable and reservation rules |
+| [internal/storage](internal/storage) | Implement in-memory and PostgreSQL storage, including migrations |
+| [frontend/src](frontend/src) | React journey search, account screens, countdown, ticket receipt and booking history |
+
+## The backend concepts in this project
+
+| Concept | How Tatkal uses it |
+| --- | --- |
+| HTTP and REST | Public GET routes expose trains and availability. Authenticated POST and DELETE routes change reservations or bookings. Status codes distinguish invalid input, authorization failures and inventory conflicts. |
+| Concurrency | Go can handle multiple requests at once. The memory store uses a mutex around state changes. In PostgreSQL, a conditional inventory update claims a seat only when capacity remains, including when requests arrive at different API processes. |
+| Transactions | A seat decrement and the corresponding hold are stored together. If the operation fails, PostgreSQL rolls back the change. Confirmation and cancellation also group their related writes in transactions. |
+| Idempotency | The client can send the same key when retrying the same hold or confirmation after a timeout. A successful response is recorded with the change, so a retry can return the original result. Reusing the key with different valid input produces a conflict. |
+| Expiration | The database stores the hold deadline. Reads and new reservations account for expired holds, and a background worker cleans them up. The UI countdown reflects the deadline while the server decides whether confirmation can succeed. |
+| Authentication and ownership | Password hashes protect stored credentials. Bearer tokens identify the caller, and private reads and writes check the caller's account. |
+| Connection pooling and migrations | The API reuses PostgreSQL connections and checks the database before serving. Embedded SQL migrations build the schema. A PostgreSQL advisory lock serializes startup migrations. |
+| Persistence | Restarting the Go process clears in-memory data. PostgreSQL keeps the database records, and Docker Compose provides a volume so the local database can retain its files across container recreation. |
+| Server lifecycle | Request IDs connect errors to structured logs. Timeouts limit how long operations can run. Liveness checks whether the API can respond, readiness checks storage, and graceful shutdown gives active work time to finish. |
+
+## What to test first
+
+Start the UI and try a complete booking. On a fresh Delhi–Patna Sleeper departure, the count should go **5 → 4 → 4 → 5 → 5** as you create a hold, confirm it, cancel it and retry cancellation. Then use the manual checklist and Go commands below to test ownership, expiry, retries and concurrency.
+
+The included route and PostgreSQL integration tests exercise the earlier direct-booking flow. The authenticated dated flow has its own manual checklist below.
 
 ## Run locally in PowerShell
 
-Install the Go version declared in `go.mod`. Run these commands from the project root.
+Install the Go version declared in `go.mod`. For the React UI, install Node.js 24 and npm. Docker Desktop with Compose is needed for the PostgreSQL option. Run these commands from the project root.
 
 ### In-memory mode
 
@@ -30,15 +81,6 @@ Open [http://localhost:5173](http://localhost:5173). Search Delhi to Patna or Pa
 
 Vite proxies `/api/v1` to `http://127.0.0.1:8080`. Set `API_PROXY_TARGET` before starting Vite if the Go server is on another port. To build static files, run `npm.cmd run build` inside `frontend`. Serve `frontend/dist` with `/api/v1` on the same origin, or set `VITE_API_BASE_URL` at build time to the API origin and add the frontend origin to the backend's `CORS_ORIGINS`.
 
-<details>
-<summary>Railway image credit and generation prompt</summary>
-
-The hero image at `frontend/public/rail-journey.png` was created with built-in ImageGen.
-
-> Wide landscape editorial rail photography for a railway booking simulator website. A real-looking cream and burgundy Indian electric passenger locomotive pulling red coaches on steel tracks through green wooded hills, viewed from slightly above and from the front, locomotive on the right side approaching the camera, coaches bending away behind it. Warm late afternoon sunlight, hazy distant hills, earthy subdued colors, crisp photographic detail. Keep the far left mostly quiet shaded vegetation and track background for text overlay. No text, logos, watermark, graphics, or interface.
-
-</details>
-
 ### PostgreSQL mode
 
 ```powershell
@@ -54,16 +96,6 @@ go run .
 ```
 
 Generate the secret once per database deployment. Keep it private and reuse it on every API instance and restart if existing tokens should remain valid. Rotating the secret invalidates existing tokens. The Compose credentials and disabled TLS are for local development. Use HTTPS for the API and an appropriate PostgreSQL TLS configuration outside local development.
-
-### Deploy a free demo
-
-1. Create a project on Neon’s Free plan. From **Connect**, copy the direct PostgreSQL connection URL and use a role that can create tables in the database. In that URL, set `sslmode=verify-full` and remove `channel_binding=require` if present. The current Go driver supports TLS hostname verification but does not recognize the channel-binding option. The app applies its migrations on startup.
-2. On Render, create a **Free Web Service** from this GitHub repository on branch `main`. Use the **Go** runtime, leave **Root Directory** blank, set **Build Command** to `go build -o tatkal .`, **Start Command** to `./tatkal`, and **Health Check Path** to `/readyz`. Use the Go version in `go.mod`. Leave `PORT` to Render.
-3. Add `APP_ENV=production`, `DATABASE_URL` from Neon, and `AUTH_SECRET` generated with the PowerShell snippet above to the web service’s environment. Keep the database URL and signing secret in the backend dashboard.
-4. Create a Render **Static Site** from the same repository and branch. Set **Root Directory** to `frontend`, **Build Command** to `npm ci && npm run build`, and **Publish Directory** to `dist`. Set `NODE_VERSION=24.24.0` and `VITE_API_BASE_URL` to the backend HTTPS origin, without `/api/v1`.
-5. Add the static site’s HTTPS origin to the web service’s `CORS_ORIGINS` without a trailing slash. Redeploy the backend, check its `/readyz` endpoint, then register, book, and cancel a demo ticket from the static site. Try Delhi to Patna for today in Kolkata.
-
-Render’s free API sleeps after 15 idle minutes. The first request after sleep may take about a minute. Neon’s free database has storage and compute quotas. The expiry worker queries the database while the API is awake, so monitor Neon’s compute usage. The demo timetable covers 14 days from the first migration and has to be extended when it runs out. [Render free-tier limits](https://render.com/docs/free) · [Neon Free plan limits](https://neon.com/docs/introduction/plans)
 
 The PostgreSQL pool is checked at startup. Embedded migrations run in numeric order inside a transaction protected by a PostgreSQL advisory lock. Migration `001_initial.sql` is the existing legacy schema. Migration `002_reservations.sql` adds accounts, departures, dated inventory, holds, and idempotency records. The latter seeds dated services once. Restarting the API keeps seat counts and history. The Compose volume persists after `docker compose down`.
 
