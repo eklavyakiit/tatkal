@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"unicode"
 
+	"github.com/eklavyakiit/tatkal/internal/services"
 	"github.com/eklavyakiit/tatkal/internal/utils"
 )
 
@@ -23,31 +25,38 @@ func HealthHandler(w http.ResponseWriter, r *http.Request) {
 	utils.WriteJSON(w, http.StatusOK, response)
 }
 
-// Handler - 3: Train Search
-func TrainsHandler(w http.ResponseWriter, r *http.Request) {
+type TrainHandler struct{ service *services.TrainService }
 
-	//extract query parameters from the url
-	source := r.URL.Query().Get("source")
-	destination := r.URL.Query().Get("destination")
+func NewTrainHandler(service *services.TrainService) *TrainHandler {
+	return &TrainHandler{service: service}
+}
 
-	//validate the query parameters
-	if strings.TrimSpace(source) == "" ||
-		strings.TrimSpace(destination) == "" {
-
-		utils.WriteError(w, http.StatusBadRequest,
-			"Source and destination are required")
+func (h *TrainHandler) List(w http.ResponseWriter, r *http.Request) {
+	items, err := h.service.GetAllTrains(r.Context())
+	if err != nil {
+		utils.WriteError(w, http.StatusInternalServerError, "Internal server error")
 		return
 	}
-
-	fmt.Fprintf(w, "Searching trains from %s to %s",
-		source, destination)
+	utils.WriteJSON(w, http.StatusOK, items)
 }
 
 // Handler - 4: Train Details
-func TrainDetailsHandler(w http.ResponseWriter, r *http.Request) {
-
+func (h *TrainHandler) Details(w http.ResponseWriter, r *http.Request) {
 	//extract path parameter from the url
 	id := r.PathValue("id")
+	if id == "" || strings.Contains(id, "/") || strings.IndexFunc(id, unicode.IsSpace) >= 0 {
+		utils.WriteError(w, http.StatusBadRequest, "Invalid train number")
+		return
+	}
 
-	fmt.Fprintf(w, "Requested Train ID: %s", id)
+	train, exists, err := h.service.GetTrain(r.Context(), id)
+	if err != nil {
+		utils.WriteError(w, http.StatusInternalServerError, "Internal server error")
+		return
+	}
+	if !exists {
+		utils.WriteError(w, http.StatusNotFound, "Train not found")
+		return
+	}
+	utils.WriteJSON(w, http.StatusOK, train)
 }

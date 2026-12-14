@@ -1,10 +1,12 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 
 	"github.com/eklavyakiit/tatkal/internal/models"
 	"github.com/eklavyakiit/tatkal/internal/services"
@@ -16,6 +18,42 @@ type BookingHandler struct{ service *services.BookingService }
 
 func NewBookingHandler(service *services.BookingService) *BookingHandler {
 	return &BookingHandler{service: service}
+}
+
+func (h *BookingHandler) List(w http.ResponseWriter, r *http.Request) {
+	items, err := h.service.GetAllBookings(r.Context())
+	if err != nil {
+		utils.WriteError(w, http.StatusInternalServerError, "Internal server error")
+		return
+	}
+	utils.WriteJSON(w, http.StatusOK, items)
+}
+
+func (h *BookingHandler) Details(w http.ResponseWriter, r *http.Request) {
+	h.writeBooking(w, r, h.service.GetBooking)
+}
+
+func (h *BookingHandler) Cancel(w http.ResponseWriter, r *http.Request) {
+	h.writeBooking(w, r, h.service.CancelBooking)
+}
+
+func (h *BookingHandler) writeBooking(w http.ResponseWriter, r *http.Request, getBooking func(context.Context, int) (models.Booking, bool, error)) {
+	id, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil || id <= 0 {
+		utils.WriteError(w, http.StatusBadRequest, "Invalid booking ID")
+		return
+	}
+
+	booking, exists, err := getBooking(r.Context(), id)
+	if err != nil {
+		utils.WriteError(w, http.StatusInternalServerError, "Internal server error")
+		return
+	}
+	if !exists {
+		utils.WriteError(w, http.StatusNotFound, "Booking not found")
+		return
+	}
+	utils.WriteJSON(w, http.StatusOK, booking)
 }
 
 // Handler - 5: Booking
@@ -76,7 +114,7 @@ func (h *BookingHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	//create and store the booking
-	newBooking, err := h.service.CreateBooking(booking)
+	newBooking, err := h.service.CreateBooking(r.Context(), booking)
 
 	//handle errors occurring during booking
 	if err != nil {

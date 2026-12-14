@@ -1,18 +1,30 @@
 package services
 
 import (
+	"context"
 	"errors"
-	"fmt"
 	"strings"
 
 	"github.com/eklavyakiit/tatkal/internal/models"
 	"github.com/eklavyakiit/tatkal/internal/storage"
 )
 
-type BookingService struct{ store *storage.MemoryStore }
+type BookingService struct{ store storage.Store }
 
-func NewBookingService(store *storage.MemoryStore) *BookingService {
+func NewBookingService(store storage.Store) *BookingService {
 	return &BookingService{store: store}
+}
+
+func (s *BookingService) GetAllBookings(ctx context.Context) ([]models.Booking, error) {
+	return s.store.GetAllBookings(ctx)
+}
+
+func (s *BookingService) GetBooking(ctx context.Context, id int) (models.Booking, bool, error) {
+	return s.store.GetBooking(ctx, id)
+}
+
+func (s *BookingService) CancelBooking(ctx context.Context, id int) (models.Booking, bool, error) {
+	return s.store.CancelBooking(ctx, id)
 }
 
 // validate the incoming booking details
@@ -55,15 +67,7 @@ func ValidateBooking(booking models.BookingRequest) error {
 	}
 }
 
-func (s *BookingService) CreateBooking(req models.BookingRequest) (models.Booking, error) {
-	//print the received booking details
-	fmt.Println("New Booking Request Received!")
-	fmt.Println("Passenger:", req.PassengerName)
-	fmt.Println("Train:", req.TrainNumber)
-	fmt.Println("Source:", req.Source)
-	fmt.Println("Destination:", req.Destination)
-	fmt.Println("Class:", req.Class)
-
+func (s *BookingService) CreateBooking(ctx context.Context, req models.BookingRequest) (models.Booking, error) {
 	//create a new booking
 	booking := models.Booking{
 
@@ -72,7 +76,7 @@ func (s *BookingService) CreateBooking(req models.BookingRequest) (models.Bookin
 		Source:        req.Source,
 		Destination:   req.Destination,
 		Class:         req.Class,
-		Status:        "CONFIRMED",
+		Status:        models.BookingConfirmed,
 	}
-	return s.store.CreateBooking(booking)
+	return s.store.CreateBooking(ctx, booking)
 }

@@ -1,0 +1,19 @@
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: tatkal
+      POSTGRES_PASSWORD: tatkal_local
+      POSTGRES_DB: tatkal
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - tatkal_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tatkal -d tatkal"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  tatkal_data:

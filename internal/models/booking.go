@@ -1,5 +1,10 @@
 package models
 
+const (
+	BookingConfirmed = "CONFIRMED"
+	BookingCancelled = "CANCELLED"
+)
+
 // coming from client
 type BookingRequest struct {
 	PassengerName string `json:"passenger_name"`
@@ -25,4 +30,6 @@ type Booking struct {
 	Destination   string `json:"destination"`
 	Class         string `json:"class"`
 	Status        string `json:"status"`
+	TravelDate    string `json:"travel_date,omitempty"`
+	OwnerID       int64  `json:"-"`
 }
