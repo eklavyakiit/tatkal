@@ -16,6 +16,29 @@ go run .
 
 The API listens on port 8080 by default. Memory state and tokens reset when the process stops.
 
+### React booking website
+
+With the Go server running, open a second PowerShell terminal at the project root.
+
+```powershell
+Set-Location frontend
+npm.cmd ci
+npm.cmd run dev
+```
+
+Open [http://localhost:5173](http://localhost:5173). Search Delhi to Patna or Patna to Delhi for today's date in India. Pick an available class, create an account, enter a passenger name, and confirm the seat hold. Use **My bookings** to view or cancel the ticket. These actions use your running Go API.
+
+Vite proxies `/api/v1` to `http://127.0.0.1:8080`. Set `API_PROXY_TARGET` before starting Vite if the Go server is on another port. To build static files, run `npm.cmd run build` inside `frontend`. Serve `frontend/dist` with `/api/v1` on the same origin, or set `VITE_API_BASE_URL` at build time to the API origin and add the frontend origin to the backend's `CORS_ORIGINS`.
+
+<details>
+<summary>Railway image credit and generation prompt</summary>
+
+The hero image at `frontend/public/rail-journey.png` was created with built-in ImageGen.
+
+> Wide landscape editorial rail photography for a railway booking simulator website. A real-looking cream and burgundy Indian electric passenger locomotive pulling red coaches on steel tracks through green wooded hills, viewed from slightly above and from the front, locomotive on the right side approaching the camera, coaches bending away behind it. Warm late afternoon sunlight, hazy distant hills, earthy subdued colors, crisp photographic detail. Keep the far left mostly quiet shaded vegetation and track background for text overlay. No text, logos, watermark, graphics, or interface.
+
+</details>
+
 ### PostgreSQL mode
 
 ```powershell
@@ -31,6 +54,16 @@ go run .
 ```
 
 Generate the secret once per database deployment. Keep it private and reuse it on every API instance and restart if existing tokens should remain valid. Rotating the secret invalidates existing tokens. The Compose credentials and disabled TLS are for local development. Use HTTPS for the API and an appropriate PostgreSQL TLS configuration outside local development.
+
+### Deploy a free demo
+
+1. Create a project on Neon’s Free plan. From **Connect**, copy the direct PostgreSQL connection URL with TLS enabled. Use a role that can create tables in the database. The app applies its migrations on startup.
+2. On Render, create a **Free Web Service** from this GitHub repository on branch `main`. Use the **Go** runtime, leave **Root Directory** blank, set **Build Command** to `go build -o tatkal .`, **Start Command** to `./tatkal`, and **Health Check Path** to `/readyz`. Use the Go version in `go.mod`. Leave `PORT` to Render.
+3. Add `APP_ENV=production`, `DATABASE_URL` from Neon, and `AUTH_SECRET` generated with the PowerShell snippet above to the web service’s environment. Keep the database URL and signing secret in the backend dashboard.
+4. Create a Render **Static Site** from the same repository and branch. Set **Root Directory** to `frontend`, **Build Command** to `npm ci && npm run build`, and **Publish Directory** to `dist`. Set `NODE_VERSION=24.24.0` and `VITE_API_BASE_URL` to the backend HTTPS origin, without `/api/v1`.
+5. Add the static site’s HTTPS origin to the web service’s `CORS_ORIGINS` without a trailing slash. Redeploy the backend, check its `/readyz` endpoint, then register, book, and cancel a demo ticket from the static site. Try Delhi to Patna for today in Kolkata.
+
+Render’s free API sleeps after 15 idle minutes. The first request after sleep may take about a minute. Neon’s free database has storage and compute quotas. The expiry worker queries the database while the API is awake, so monitor Neon’s compute usage. The demo timetable covers 14 days from the first migration and has to be extended when it runs out. [Render free-tier limits](https://render.com/docs/free) · [Neon Free plan limits](https://neon.com/docs/introduction/plans)
 
 The PostgreSQL pool is checked at startup. Embedded migrations run in numeric order inside a transaction protected by a PostgreSQL advisory lock. Migration `001_initial.sql` is the existing legacy schema. Migration `002_reservations.sql` adds accounts, departures, dated inventory, holds, and idempotency records. The latter seeds dated services once. Restarting the API keeps seat counts and history. The Compose volume persists after `docker compose down`.
 
