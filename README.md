@@ -57,7 +57,7 @@ Generate the secret once per database deployment. Keep it private and reuse it o
 
 ### Deploy a free demo
 
-1. Create a project on Neon’s Free plan. From **Connect**, copy the direct PostgreSQL connection URL with TLS enabled. Use a role that can create tables in the database. The app applies its migrations on startup.
+1. Create a project on Neon’s Free plan. From **Connect**, copy the direct PostgreSQL connection URL and use a role that can create tables in the database. In that URL, set `sslmode=verify-full` and remove `channel_binding=require` if present. The current Go driver supports TLS hostname verification but does not recognize the channel-binding option. The app applies its migrations on startup.
 2. On Render, create a **Free Web Service** from this GitHub repository on branch `main`. Use the **Go** runtime, leave **Root Directory** blank, set **Build Command** to `go build -o tatkal .`, **Start Command** to `./tatkal`, and **Health Check Path** to `/readyz`. Use the Go version in `go.mod`. Leave `PORT` to Render.
 3. Add `APP_ENV=production`, `DATABASE_URL` from Neon, and `AUTH_SECRET` generated with the PowerShell snippet above to the web service’s environment. Keep the database URL and signing secret in the backend dashboard.
 4. Create a Render **Static Site** from the same repository and branch. Set **Root Directory** to `frontend`, **Build Command** to `npm ci && npm run build`, and **Publish Directory** to `dist`. Set `NODE_VERSION=24.24.0` and `VITE_API_BASE_URL` to the backend HTTPS origin, without `/api/v1`.
